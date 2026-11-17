@@ -4,6 +4,7 @@ const FILE_LIKE_PATH_REGEX = /\/[^/]+\.[^/]+$/i
 
 export const RESERVED_USER_SLUGS = [
   'api',
+  'assistente-ia',
   'auth',
   'login',
   'nextsteps',

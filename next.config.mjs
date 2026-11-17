@@ -5,6 +5,8 @@ const nextConfig = {
       beforeFiles: [
         { source: '/luizfvieirah', destination: '/luizfvieirah/index.html' },
         { source: '/luizfvieirah/en', destination: '/luizfvieirah/en.html' },
+        // Páginas estáticas de outros projetos (ver STATIC_PUBLIC_PAGES em src/lib/static-profiles.ts)
+        { source: '/assistente-ia/privacidade', destination: '/assistente-ia/privacidade/index.html' },
       ],
     };
   },

@@ -5,7 +5,7 @@ import { verifyUserById } from "./utils/verifyUserAuth"
 import { getValidUserSlugs } from "./lib/db/slug-service"
 import { ratelimit } from "./lib/ratelimit"
 import { isFileLikePathname } from "./lib/user-slug"
-import { STATIC_PROFILE_PAGES } from "./lib/static-profiles"
+import { STATIC_PROFILE_PAGES, STATIC_PUBLIC_PAGES } from "./lib/static-profiles"
 
 export const runtime = "nodejs"
 
@@ -34,7 +34,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  const staticProfile = STATIC_PROFILE_PAGES.find((page) => page === currentPath.toLowerCase())
+  const staticProfile = [...STATIC_PROFILE_PAGES, ...STATIC_PUBLIC_PAGES].find((page) => page === currentPath.toLowerCase())
   if (staticProfile) {
     return staticProfile === currentPath
       ? NextResponse.next()
