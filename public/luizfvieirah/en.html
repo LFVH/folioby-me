@@ -448,10 +448,11 @@ p:last-child { margin-bottom: 0; }
               <li>Built a custom GraphQL <code>Decimal</code> scalar so money never goes through floating point.</li>
               <li>Versioned PostgreSQL with plain-SQL Flyway migrations, with CHECK constraints that mirror the domain rules.</li>
               <li>Handled concurrency with optimistic locking (<code>@Version</code>): updating a stale proposal becomes a <code>CONFLICT</code> error in the API, covered by tests.</li>
-              <li>Covered the project with 74 tests (JUnit 5 and AssertJ), including Testcontainers integration tests on GitHub Actions.</li>
-              <li>Next steps: Outbox pattern with Kafka, Docker Compose and Spring Cloud Gateway.</li>
+              <li>Implemented the Outbox pattern with Kafka: the event is written in the same transaction as the proposal, a relay publishes it with <code>FOR UPDATE SKIP LOCKED</code> and an idempotent consumer generates the contract for the approved proposal.</li>
+              <li>Run everything with Docker Compose (API, PostgreSQL and Kafka) behind a Spring Cloud Gateway, the only published port, with an <code>X-Request-Id</code> and a circuit breaker (Resilience4j).</li>
+              <li>Covered the project with 250+ tests (JUnit 5 and AssertJ), including Testcontainers integration tests against real PostgreSQL and Kafka on GitHub Actions.</li>
             </ul>
-            <ul class="tags"><li>Java 21</li><li>Spring Boot 3.5</li><li>Spring for GraphQL</li><li>Spring Data JPA</li><li>PostgreSQL</li><li>Flyway</li><li>Testcontainers</li><li>GitHub Actions</li></ul>
+            <ul class="tags"><li>Java 21</li><li>Spring Boot 3.5</li><li>Spring for GraphQL</li><li>Spring Data JPA</li><li>PostgreSQL</li><li>Flyway</li><li>Kafka</li><li>Docker Compose</li><li>Spring Cloud Gateway</li><li>Testcontainers</li><li>GitHub Actions</li></ul>
             <div class="links">
               <a href="https://github.com/LFVH/workflow-credito" target="_blank" rel="noopener">Code on GitHub ↗</a>
               <a href="https://github.com/LFVH/workflow-credito/blob/main/src/main/java/br/com/luiz/workflow/domain/StatusProposta.java" target="_blank" rel="noopener">State machine ↗</a>
@@ -492,7 +493,7 @@ p:last-child { margin-bottom: 0; }
           <div class="demo-head">
             <span class="src">WorkFlow Crédito · hexagonal architecture</span>
             <h3>Credit Pipeline Hexagon</h3>
-            <p>24 pieces assembled phase by phase: the domain at the center, use cases and the port around it, Spring, GraphQL and PostgreSQL on the outside. Simulates a <code>cancelarProposta</code> (cancel proposal) call crossing the layers, with and without a reason.</p>
+            <p>30 pieces assembled over 6 phases: the domain at the center, use cases and ports around it, adapters (GraphQL, REST and JPA) and, at the edge, Kafka, Docker Compose and the gateway. Simulates an approval that travels from the gateway to a contract generated through Kafka, and a cancellation without a reason stopped by the domain.</p>
             <div class="demo-actions">
               <button class="btn" type="button">Open presentation</button>
               <a href="/luizfvieirah/hexagono.html" target="_blank" rel="noopener">Full screen ↗</a>
