@@ -10,7 +10,9 @@ vi.mock('@/utils/verifyUserAuth', () => ({ verifyUser: vi.fn() }));
 vi.mock('@vercel/blob', () => ({ head: vi.fn(), del: vi.fn(), put: vi.fn(), list: vi.fn() }));
 
 const MB = 1024 * 1024;
-const blob = 'https://abc123.public.blob.vercel-storage.com/nextsteps/a.gif';
+const blob = 'https://abc123.public.blob.vercel-storage.com/nextsteps/users/user-maria/conteudos/a.gif';
+const deOutro = 'https://abc123.public.blob.vercel-storage.com/nextsteps/users/user-joao/conteudos/dele.gif';
+const antigoDeOutro = 'https://abc123.public.blob.vercel-storage.com/nextsteps/dele.gif';
 const valido = { name: 'Reel', categoriasIds: [1], mediaUrls: [blob], link: blob };
 
 function criar(body: unknown) {
@@ -66,6 +68,37 @@ describe('POST /api/nextsteps/conteudo', () => {
   it('recusa nome longo demais e link externo que nao seja http(s)', async () => {
     expect((await criar({ ...valido, name: 'x'.repeat(121) })).status).toBe(400);
     expect((await criar({ ...valido, linkext: 'javascript:alert(1)' })).status).toBe(400);
+    expect(prisma.conteudo.create).not.toHaveBeenCalled();
+  });
+
+  it('recusa arquivo do Blob fora da pasta do usuario e nunca o apaga, mesmo estourando a cota', async () => {
+    vi.mocked(prisma.usuario.findUnique).mockResolvedValue({ storageUsedBytes: BigInt(MAX_USER_STORAGE_BYTES - MB) } as any);
+    vi.mocked(head).mockResolvedValue({ size: 2 * MB } as any);
+
+    for (const url of [deOutro, antigoDeOutro]) {
+      const response = await criar({ ...valido, mediaUrls: [url], link: url });
+      expect(response.status).toBe(400);
+    }
+    expect(head).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+    expect(prisma.conteudo.create).not.toHaveBeenCalled();
+  });
+
+  it('recusa link de outro site com 400', async () => {
+    vi.mocked(head).mockResolvedValue({ size: MB } as any);
+
+    const response = await criar({ ...valido, link: 'https://outro-site.com/a.gif' });
+
+    expect(response.status).toBe(400);
+    expect(head).not.toHaveBeenCalled();
+    expect(prisma.conteudo.create).not.toHaveBeenCalled();
+  });
+
+  it('nao cria conteudo so com link, sem arquivo medido no Blob', async () => {
+    const response = await criar({ name: 'Reel', categoriasIds: [1], link: blob });
+
+    expect(response.status).toBe(400);
+    expect(head).not.toHaveBeenCalled();
     expect(prisma.conteudo.create).not.toHaveBeenCalled();
   });
 

@@ -4,7 +4,7 @@ import { isHis, verifyUser } from "@/utils/verifyUserAuth";
 import { BlobService } from "@/lib/blob-service";
 import { applyUserStorageDelta, checkUserStorageQuotaByDelta, removeUserStorageBytes } from '@/lib/storage-quota';
 import { validarConteudo } from '@/lib/conteudo-input';
-import { descartarMidias, medirMidias } from '@/lib/media';
+import { descartarMidias, isMidiaDoUsuario, medirMidias, midiasQuePodemSerApagadas } from '@/lib/media';
 
 const serializeJsonSafe = <T>(value: T): T => {
   if (typeof value === 'bigint') {
@@ -76,16 +76,8 @@ export async function DELETE(
       );
     }
 
-    if (conteudoExistente.mediaUrls?.length > 0) {
-      for (const url of conteudoExistente.mediaUrls) {
-        try {
-          if (url?.includes("blob.vercel-storage.com")) {
-            await BlobService.deleteFile(url);
-          }
-        } catch (deleteError) {
-          console.error("Erro ao deletar blob antigo:", deleteError);
-        }
-      }
+    for (const url of await midiasQuePodemSerApagadas(conteudoExistente.mediaUrls ?? [], userId)) {
+      await BlobService.deleteFile(url);
     }
 
     const removedStorageBytes = Number(conteudoExistente.storageBytes || 0);
@@ -222,7 +214,6 @@ export async function PUT(
     const {
       name: normalizedName,
       fonte: normalizedFonte,
-      link: normalizedLink,
       linkext: normalizedLinkext,
       mediaUrls: mediaUrlsRecebidas,
     } = validacao.value;
@@ -234,6 +225,14 @@ export async function PUT(
       mediaUrlsRecebidas.length === midiasAtuais.length &&
       mediaUrlsRecebidas.every((url, index) => url === midiasAtuais[index]);
     const normalizedMediaUrls = mesmasMidias ? [] : mediaUrlsRecebidas;
+
+    // Arquivo novo só da pasta do próprio usuário: o de outra pessoa não é medido, não é usado e nunca é apagado.
+    if (normalizedMediaUrls.some((url) => !isMidiaDoUsuario(url, userId))) {
+      return NextResponse.json(
+        { success: false, error: "Arquivo inválido. Envie o arquivo pelo formulário do FolioBy." },
+        { status: 400 }
+      );
+    }
 
     if (!normalizedName) {
       return NextResponse.json(
@@ -287,7 +286,7 @@ export async function PUT(
     if (storageDelta > 0) {
       const quota = await checkUserStorageQuotaByDelta(userId, storageDelta);
       if (!quota.allowed) {
-        await descartarMidias(normalizedMediaUrls);
+        await descartarMidias(normalizedMediaUrls, userId);
         return NextResponse.json(
           { success: false, error: quota.message },
           { status: 400 }
@@ -309,16 +308,8 @@ export async function PUT(
     };
 
     if (normalizedMediaUrls.length > 0) {
-      if (conteudoExistente.mediaUrls?.length > 0) {
-        for (const url of conteudoExistente.mediaUrls) {
-          try {
-            if (url?.includes("blob.vercel-storage.com")) {
-              await BlobService.deleteFile(url);
-            }
-          } catch (deleteError) {
-            console.error("Erro ao deletar blob antigo:", deleteError);
-          }
-        }
+      for (const url of await midiasQuePodemSerApagadas(conteudoExistente.mediaUrls ?? [], userId)) {
+        await BlobService.deleteFile(url);
       }
 
       let filename = "";
@@ -345,9 +336,8 @@ export async function PUT(
       updateData.mediaType = isSequence ? "sequence" : "single";
       updateData.mediaUrls = normalizedMediaUrls;
       updateData.data = Buffer.from("");
-    } else if (normalizedLink) {
-      updateData.link = normalizedLink;
     } else if (!conteudoExistente.link) {
+      // Sem arquivo novo, o link gravado continua: o enviado pelo navegador é ignorado.
       return NextResponse.json(
         { success: false, error: "Envie um arquivo antes de salvar o conteudo." },
         { status: 400 }

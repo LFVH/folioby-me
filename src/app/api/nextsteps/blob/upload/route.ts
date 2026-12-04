@@ -2,6 +2,7 @@ import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextResponse } from 'next/server';
 import { checkUserStorageQuotaByDelta, formatBytes, getUserStorageStatus, MAX_SINGLE_UPLOAD_BYTES } from '@/lib/storage-quota';
 import { verifyUser } from '@/utils/verifyUserAuth';
+import { pastaDeConteudoDoUsuario } from '@/lib/media';
 
 const ALLOWED_UPLOAD_TYPES = [
   'image/gif',
@@ -36,7 +37,13 @@ export async function GET() {
     }
 
     const status = await getUserStorageStatus(authResult.userId);
-    return NextResponse.json({ success: true, ...status, maxFileBytes: MAX_SINGLE_UPLOAD_BYTES });
+    return NextResponse.json({
+      success: true,
+      ...status,
+      maxFileBytes: MAX_SINGLE_UPLOAD_BYTES,
+      // Pasta onde o formulário deve gravar: o token de upload só vale dentro dela.
+      pastaUpload: pastaDeConteudoDoUsuario(authResult.userId),
+    });
   } catch (error) {
     console.error('Erro ao consultar armazenamento:', error);
     return NextResponse.json({ success: false, error: 'Erro ao consultar armazenamento' }, { status: 500 });
@@ -48,6 +55,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as HandleUploadBody;
     // Limite do token: nunca maior que 500 MB nem que o espaço que sobra na cota do usuário.
     let maximumSizeInBytes = MAX_SINGLE_UPLOAD_BYTES;
+    let pastaPermitida = '';
 
     if (body.type === 'blob.generate-client-token') {
       const authResult = await verifyUser();
@@ -70,13 +78,26 @@ export async function POST(request: Request) {
       }
 
       maximumSizeInBytes = Math.min(MAX_SINGLE_UPLOAD_BYTES, quota.remainingBytes);
+      pastaPermitida = pastaDeConteudoDoUsuario(authResult.userId);
     }
 
     const jsonResponse = await handleUpload({
       body,
       request,
 
-      onBeforeGenerateToken: async () => {
+      onBeforeGenerateToken: async (pathname) => {
+        // O arquivo precisa cair na pasta do próprio usuário: é o que prova de quem ele é.
+        const caminho = pathname.toLowerCase();
+        const segmentos = caminho.split('/');
+        if (
+          !pastaPermitida ||
+          !caminho.startsWith(`${pastaPermitida}/`) ||
+          segmentos.some((segmento) => segmento === '..' || segmento === '.') ||
+          caminho.includes('%')
+        ) {
+          throw new UploadRecusado('Local de envio inválido. Recarregue a página e envie de novo.');
+        }
+
         return {
           allowedContentTypes: ALLOWED_UPLOAD_TYPES,
           maximumSizeInBytes,
