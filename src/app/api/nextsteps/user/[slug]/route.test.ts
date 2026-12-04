@@ -63,6 +63,19 @@ describe('/api/nextsteps/user/[slug]', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('recusa apresentacao com link, seja marca de link ou endereco no texto', async () => {
+    vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ slug: 'maria' } as any);
+    const update = vi.spyOn(prisma.usuario, 'update');
+    const comMarca = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Meu site', marks: [{ type: 'link', attrs: { href: 'https://golpe.io' } }] }] }] };
+    const comTexto = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Chama em golpe[.]io' }] }] };
+
+    for (const desc of [comMarca, comTexto]) {
+      const response = await call(PUT, 'maria', { desc });
+      expect(response.status).toBe(400);
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('nao devolve o perfil de outro slug no GET', async () => {
     vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ slug: 'maria', name: 'Maria', image: null, desc: doc } as any);
 

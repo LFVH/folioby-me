@@ -2,6 +2,8 @@ import prisma from '@/prisma';
 import { NextRequest, NextResponse } from 'next/server';
 import { isFileLikeUserSlug } from '@/lib/user-slug';
 import { serializeJsonSafe } from '@/lib/json-safe';
+import { linkDePerfilPermitido } from '@/lib/profile-links';
+import { removerLinksDoDoc } from '@/lib/sem-links';
 
 // GET
 export async function GET(
@@ -25,7 +27,11 @@ export async function GET(
     }
 
     const { isBlocked: _isBlocked, ...perfil } = user;
-    return NextResponse.json(serializeJsonSafe(perfil));
+    // Dados salvos antes das regras de link: o público só vê o que ainda passa nelas.
+    const links = Array.isArray(perfil.links)
+      ? perfil.links.filter((item) => Array.isArray(item) && linkDePerfilPermitido(item[1], item[0]))
+      : perfil.links;
+    return NextResponse.json(serializeJsonSafe({ ...perfil, desc: removerLinksDoDoc(perfil.desc), links }));
   } catch (error) {
     console.error('Erro ao buscar perfil público:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
