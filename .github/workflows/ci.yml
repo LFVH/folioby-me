@@ -47,6 +47,11 @@ jobs:
       CHIEF_ROUTES: ''
       PUBLIC_ROUTES: /,/api/create-checkout,/api/auth,/api/webhooks,/api/letsgo/categorias,/api/letsgo/user,/privacidade,/termos,/api/mercadopago/create-subscription
       DESLOG_ROUTES: /login,/signup,/auth
+      OPENAI_API_KEY: sk-test
+      MODERACAO_MODO: desligado
+      MODERACAO_LIMIAR_REVISAO: '0.3'
+      MODERACAO_LIMIAR_BLOQUEIO: '0.8'
+      CRON_SECRET: cron-test
 
     steps:
       - name: Checkout
