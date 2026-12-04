@@ -3,7 +3,7 @@ import prisma from "../../../../prisma"
 import { verifyUser } from "@/utils/verifyUserAuth"
 import { applyUserStorageDelta, checkUserStorageQuotaByDelta, removeUserStorageBytes } from '@/lib/storage-quota'
 import { validarConteudo } from '@/lib/conteudo-input'
-import { descartarMidias, medirMidias } from '@/lib/media'
+import { descartarMidias, isMidiaDoUsuario, medirMidias } from '@/lib/media'
 
 const serializeJsonSafe = <T>(value: T): T => {
   if (typeof value === 'bigint') {
@@ -155,7 +155,6 @@ export async function POST(request: NextRequest) {
     const {
       name: normalizedName,
       fonte: normalizedFonte,
-      link: normalizedLink,
       linkext: normalizedLinkext,
       mediaUrls: normalizedMediaUrls,
     } = validacao.value
@@ -175,9 +174,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (!normalizedLink && normalizedMediaUrls.length === 0) {
+    // O link gravado sai sempre da primeira mídia medida no Blob, nunca do que o navegador mandou.
+    if (normalizedMediaUrls.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Envie um arquivo antes de salvar o conteudo.' },
+        { status: 400 }
+      )
+    }
+
+    // Só aceita arquivo da pasta do próprio usuário: o de outra pessoa não é medido, não é usado e nunca é apagado.
+    if (normalizedMediaUrls.some((url) => !isMidiaDoUsuario(url, userId))) {
+      return NextResponse.json(
+        { success: false, error: 'Arquivo inválido. Envie o arquivo pelo formulário do FolioBy.' },
         { status: 400 }
       )
     }
@@ -216,7 +224,7 @@ export async function POST(request: NextRequest) {
 
       const quota = await checkUserStorageQuotaByDelta(userId, requestedStorageBytes)
       if (!quota.allowed) {
-        await descartarMidias(normalizedMediaUrls)
+        await descartarMidias(normalizedMediaUrls, userId)
         return NextResponse.json(
           { success: false, error: quota.message },
           { status: 400 }
@@ -251,7 +259,7 @@ export async function POST(request: NextRequest) {
       data: {
         name: normalizedName,
         fonte: normalizedFonte,
-        link: normalizedMediaUrls[0] || normalizedLink,
+        link: normalizedMediaUrls[0],
         linkext: normalizedLinkext,
         filename,
         mimetype,

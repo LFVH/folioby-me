@@ -28,9 +28,9 @@ function usoAtual(bytes: number) {
 }
 
 // Executa o onBeforeGenerateToken que a rota passou ao handleUpload e devolve as regras do token.
-async function regrasDoToken() {
+async function regrasDoToken(pathname = 'nextsteps/users/user-maria/conteudos/a.gif') {
   const opcoes = vi.mocked(handleUpload).mock.calls[0][0];
-  return opcoes.onBeforeGenerateToken('nextsteps/a.gif', null, false);
+  return opcoes.onBeforeGenerateToken(pathname, null, false);
 }
 
 describe('/api/nextsteps/blob/upload', () => {
@@ -106,6 +106,17 @@ describe('/api/nextsteps/blob/upload', () => {
     expect(regras.maximumSizeInBytes).toBe(MAX_SINGLE_UPLOAD_BYTES);
   });
 
+  it('so libera upload dentro da pasta de conteudos do proprio usuario', async () => {
+    usoAtual(0);
+
+    await pedirToken({ storageBytes: MB });
+
+    await expect(regrasDoToken('nextsteps/a.gif')).rejects.toThrow();
+    await expect(regrasDoToken('nextsteps/users/user-joao/conteudos/a.gif')).rejects.toThrow();
+    await expect(regrasDoToken('nextsteps/users/user-maria/conteudos/../../user-joao/conteudos/a.gif')).rejects.toThrow();
+    await expect(regrasDoToken('nextsteps/users/user-maria/conteudos/a.gif')).resolves.toBeTruthy();
+  });
+
   it('informa uso, espaco restante e limite por arquivo', async () => {
     usoAtual(MAX_USER_STORAGE_BYTES - 3 * MB);
 
@@ -118,6 +129,7 @@ describe('/api/nextsteps/blob/upload', () => {
       remainingBytes: 3 * MB,
       limitBytes: MAX_USER_STORAGE_BYTES,
       maxFileBytes: MAX_SINGLE_UPLOAD_BYTES,
+      pastaUpload: 'nextsteps/users/user-maria/conteudos',
     });
   });
 });

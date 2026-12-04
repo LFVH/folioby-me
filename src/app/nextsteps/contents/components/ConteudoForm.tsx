@@ -157,9 +157,16 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
           : 0
 
       // Confere o espaço antes de enviar: o upload direto ao Blob não devolve o motivo da recusa.
+      // A mesma resposta diz em qual pasta o arquivo deve ser gravado.
+      let pastaUpload = ''
       if (totalUploadBytes > 0) {
         const statusResponse = await fetch('/api/nextsteps/blob/upload')
         const status = statusResponse.ok ? await statusResponse.json() : null
+        pastaUpload = typeof status?.pastaUpload === 'string' ? status.pastaUpload : ''
+        if (!pastaUpload) {
+          setErrorMessage('Não foi possível preparar o envio. Recarregue a página e tente de novo.')
+          return
+        }
         if (status?.success && totalUploadBytes > status.remainingBytes) {
           setErrorMessage(
             `Este envio tem ${formatBytes(totalUploadBytes)}, mas restam ${formatBytes(status.remainingBytes)} dos seus ${formatBytes(status.limitBytes)} de armazenamento. Apague conteúdos antigos ou envie um arquivo menor.`
@@ -171,7 +178,7 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
       if (formData.isSequence && formData.files.length > 0) {
         const uploads = await Promise.all(
           formData.files.map(async (file) => {
-            const uniqueName = BlobService.buildShortUniquePath('nextsteps/sequences', file.name)
+            const uniqueName = BlobService.buildShortUniquePath(pastaUpload, file.name)
             const blob = await upload(uniqueName, file, {
               access: 'public',
               handleUploadUrl: '/api/nextsteps/blob/upload',
@@ -184,7 +191,7 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
 
         uploadedUrls = uploads
       } else if (formData.file) {
-        const uniqueName = BlobService.buildShortUniquePath('nextsteps', formData.file.name)
+        const uniqueName = BlobService.buildShortUniquePath(pastaUpload, formData.file.name)
         const blob = await upload(uniqueName, formData.file, {
           access: 'public',
           handleUploadUrl: '/api/nextsteps/blob/upload',
@@ -197,7 +204,7 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
       const payload = {
         name: formData.name,
         fonte: formData.fonte,
-        link: uploadedUrls[0] || formData.link || '',
+        link: uploadedUrls[0] || '',
         mediaUrls: uploadedUrls,
         linkext: formData.linkext,
         categoriasIds: selectedCategorias,

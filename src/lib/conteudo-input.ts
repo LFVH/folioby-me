@@ -23,6 +23,10 @@ export function validarConteudo(body: Record<string, unknown>): { ok: true; valu
 
   const link = urlOpcional(body.link, 'O link do arquivo')
   if (!link.ok) return link
+  // O arquivo do conteúdo só pode morar no nosso Blob: link de outro site escapa da moderação e da cota.
+  if (link.value && !isBlobUrl(link.value)) {
+    return { ok: false, error: 'Arquivo inválido. Envie o arquivo pelo formulário do FolioBy.' }
+  }
 
   const mediaUrls = Array.isArray(body.mediaUrls)
     ? body.mediaUrls.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)

@@ -8,7 +8,7 @@ const slugCache = {
 }
 async function fetchSlugsFromDB(): Promise<string[]> {
   const users = await prisma.usuario.findMany({
-    where: { isPremium: true },
+    where: { isPremium: true, isBlocked: false },
     select: { slug: true }
   })
   return users

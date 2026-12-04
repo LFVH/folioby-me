@@ -5,6 +5,25 @@ import { checkUserStorageQuotaByDelta, MAX_PROFILE_IMAGE_BYTES, MAX_USER_STORAGE
 import { verifyUser } from '@/utils/verifyUserAuth';
 import prisma from '@/prisma';
 import { tipoRealDaImagem } from '@/lib/image-signature';
+import { head } from '@vercel/blob';
+import { isFotoDePerfilDoUsuario } from '@/lib/media';
+
+// Apaga do Blob a foto que está gravada no banco e devolve à cota o tamanho lido no próprio Blob.
+// Nada aqui vem do navegador: nem a URL, nem o tamanho.
+async function apagarFotoGravada(userId: string, urlGravada: string) {
+  // Fora da pasta de perfil do usuário (foto antiga, avatar externo) não é nossa para apagar.
+  if (!isFotoDePerfilDoUsuario(urlGravada, userId)) return;
+
+  let tamanho = 0;
+  try {
+    tamanho = (await head(urlGravada)).size;
+  } catch (error) {
+    console.error('Erro ao medir a foto antiga no Blob:', error instanceof Error ? error.message : error);
+  }
+
+  await BlobService.deleteFile(urlGravada);
+  await removeUserStorageBytes(userId, tamanho);
+}
 
 // POST - Upload de nova imagem
 export async function POST(request: NextRequest) {
@@ -103,7 +122,8 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const { imageUrl, oldImageUrl, oldImageSizeBytes } = await request.json();
+    // oldImageUrl e oldImageSizeBytes do navegador são ignorados: vale o que está no banco.
+    const { imageUrl } = await request.json();
 
     if (!imageUrl) {
       return NextResponse.json(
@@ -112,24 +132,25 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const oldSize = Number(oldImageSizeBytes || 0);
-    if (oldSize > 0) {
-      await removeUserStorageBytes(userId, oldSize);
+    if (typeof imageUrl !== 'string' || !isFotoDePerfilDoUsuario(imageUrl, userId)) {
+      return NextResponse.json(
+        { error: 'Imagem inválida. Envie a foto pelo formulário do FolioBy.' },
+        { status: 400 }
+      );
     }
+
+    const atual = await prisma.usuario.findUnique({
+      where: { id: userId },
+      select: { image: true }
+    });
 
     await prisma.usuario.update({
       where: { id: userId },
       data: { image: imageUrl }
     });
 
-    // Se tinha uma imagem antiga, deleta do blob (opcional)
-    if (oldImageUrl && oldImageUrl.includes('vercel-storage.com')) {
-      try {
-        await BlobService.deleteFile(oldImageUrl);
-      } catch (deleteError) {
-        console.error('Erro ao deletar imagem antiga:', deleteError);
-        // Não falha a requisição se não conseguir deletar
-      }
+    if (atual?.image && atual.image !== imageUrl) {
+      await apagarFotoGravada(userId, atual.image);
     }
 
     return NextResponse.json({ 
@@ -159,25 +180,20 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const { searchParams } = new URL(request.url);
-    const imageUrl = searchParams.get('url');
-    const sizeBytes = Number(searchParams.get('sizeBytes') ?? '0');
+    // url e sizeBytes da query são ignorados: apaga só a foto gravada para este usuário.
+    const atual = await prisma.usuario.findUnique({
+      where: { id: userId },
+      select: { image: true }
+    });
 
-    if (!imageUrl) {
-      return NextResponse.json(
-        { error: 'URL da imagem é obrigatória' },
-        { status: 400 }
-      );
+    if (atual?.image) {
+      await apagarFotoGravada(userId, atual.image);
     }
 
-    // Deletar do blob
-    await BlobService.deleteFile(imageUrl);
-    await removeUserStorageBytes(userId, sizeBytes || 0);
-
-     await prisma.usuario.update({
-       where: { id: userId },
-       data: { image: null }
-     });
+    await prisma.usuario.update({
+      where: { id: userId },
+      data: { image: null }
+    });
 
     return NextResponse.json({ 
       success: true,

@@ -16,14 +16,16 @@ export async function GET(
 
     const user = await prisma.usuario.findUnique({
       where: { slug },
-      select: { name: true, image: true, desc: true, links: true }
+      select: { name: true, image: true, desc: true, links: true, isBlocked: true }
     });
 
-    if (!user) {
+    // Usuário bloqueado some da vitrine como se não existisse.
+    if (!user || user.isBlocked) {
       return NextResponse.json({ error: 'Usuário não encontrado' }, { status: 404 });
     }
 
-    return NextResponse.json(serializeJsonSafe(user));
+    const { isBlocked: _isBlocked, ...perfil } = user;
+    return NextResponse.json(serializeJsonSafe(perfil));
   } catch (error) {
     console.error('Erro ao buscar perfil público:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });

@@ -29,6 +29,12 @@ describe('validarConteudo', () => {
     expect(validarConteudo({ name: 'ok', mediaUrls: ['https://public.blob.vercel-storage.com.evil.com/a.gif'] }).ok).toBe(false)
   })
 
+  it('so aceita link do arquivo hospedado no nosso Blob', () => {
+    expect(validarConteudo({ name: 'ok', link: 'https://outro-site.com/a.gif' }).ok).toBe(false)
+    expect(validarConteudo({ name: 'ok', link: 'https://public.blob.vercel-storage.com.evil.com/a.gif' }).ok).toBe(false)
+    expect(validarConteudo({ name: 'ok', link: blob })).toEqual({ ok: true, value: expect.objectContaining({ link: blob }) })
+  })
+
   it('limita a quantidade de imagens por conteudo', () => {
     const muitas = Array.from({ length: LIMITES.midiasPorConteudo + 1 }, () => blob)
 
