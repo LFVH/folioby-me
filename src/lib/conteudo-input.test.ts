@@ -35,6 +35,20 @@ describe('validarConteudo', () => {
     expect(validarConteudo({ name: 'ok', link: blob })).toEqual({ ok: true, value: expect.objectContaining({ link: blob }) })
   })
 
+  it('link externo so aceita redes e sites de portfolio da lista', () => {
+    expect(validarConteudo({ name: 'ok', linkext: 'http://vimeo.com/123' })).toEqual({ ok: true, value: expect.objectContaining({ linkext: 'https://vimeo.com/123' }) })
+    expect(validarConteudo({ name: 'ok', linkext: 'https://www.instagram.com/p/abc' }).ok).toBe(true)
+    expect(validarConteudo({ name: 'ok', linkext: 'https://golpe.io/video' })).toEqual({ ok: false, error: expect.stringContaining('link externo') })
+    expect(validarConteudo({ name: 'ok', linkext: 'https://youtube.com.golpe.io/x' }).ok).toBe(false)
+    expect(validarConteudo({ name: 'ok', linkext: 'https://www.youtube.com/redirect?q=https://golpe.io' }).ok).toBe(false)
+  })
+
+  it('nome e fonte nao podem ter link', () => {
+    expect(validarConteudo({ name: 'Reel em golpe.io' }).ok).toBe(false)
+    expect(validarConteudo({ name: 'ok', fonte: 'https://golpe.io' }).ok).toBe(false)
+    expect(validarConteudo({ name: 'Ensaio no fim de tarde. Luz dourada' }).ok).toBe(true)
+  })
+
   it('limita a quantidade de imagens por conteudo', () => {
     const muitas = Array.from({ length: LIMITES.midiasPorConteudo + 1 }, () => blob)
 

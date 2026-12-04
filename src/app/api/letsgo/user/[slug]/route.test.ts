@@ -21,6 +21,17 @@ describe('GET /api/letsgo/user/[slug]', () => {
     expect(await response.json()).toEqual({ name: 'Maria', image: null, desc: null, links: [] });
   });
 
+  it('esconde links fora da lista e tira a marca de link da apresentacao salvos antes da regra', async () => {
+    const desc = { type: 'doc', content: [{ type: 'text', text: 'site', marks: [{ type: 'bold' }, { type: 'link', attrs: { href: 'https://golpe.io' } }] }] };
+    const links = [[1, 'https://instagram.com/maria', 'Insta'], [0, 'https://golpe.io', 'Site'], [12, 'mailto:maria@exemplo.com', 'E-mail'], 'lixo'];
+    vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ name: 'Maria', image: null, desc, links, isBlocked: false } as any);
+
+    const corpo = await (await buscar('maria')).json();
+
+    expect(corpo.links).toEqual([[1, 'https://instagram.com/maria', 'Insta'], [12, 'mailto:maria@exemplo.com', 'E-mail']]);
+    expect(corpo.desc).toEqual({ type: 'doc', content: [{ type: 'text', text: 'site', marks: [{ type: 'bold' }] }] });
+  });
+
   it('responde 404 para usuario bloqueado', async () => {
     vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ name: 'Bloqueado', image: null, desc: null, links: [], isBlocked: true } as any);
 

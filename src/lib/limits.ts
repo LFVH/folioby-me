@@ -1,3 +1,5 @@
+import { validarSemLink } from './sem-links'
+
 // Limites de texto aplicados na API, no banco (CHECK da migration 20261026120000_limites_texto)
 // e nos formulários (maxLength). Ao mudar um valor aqui, ajuste também a migration.
 export const LIMITES = {
@@ -42,6 +44,8 @@ export function validarTextosCategoria(body: Record<string, unknown> | null | un
   for (const [valor, max, campo] of campos) {
     const resultado = textoOpcional(valor, max, campo)
     if (!resultado.ok) return resultado
+    const semLink = validarSemLink(valor, campo)
+    if (!semLink.ok) return semLink
   }
   return { ok: true }
 }

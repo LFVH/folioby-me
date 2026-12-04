@@ -83,36 +83,102 @@ function normalizeEmailLink(value: string) {
   };
 }
 
-function normalizeHttpLink(value: string) {
-  const normalizedUrl = normalizeExternalUrl(value);
+// Sites aceitos no tipo "Outros" e no link externo do conteúdo: portfólio e vídeo, sem encurtador.
+export const SITES_DE_PORTFOLIO = [
+  'behance.net',
+  'artstation.com',
+  'dribbble.com',
+  'pinterest.com',
+  'vimeo.com',
+  'flickr.com',
+  'deviantart.com',
+] as const;
 
-  if (!normalizedUrl) {
-    return {
-      ok: false as const,
-      error: 'Informe um link valido.',
-    };
-  }
+// Domínios aceitos por tipo de link. Subdomínio vale (br.pinterest.com, vm.tiktok.com); sósia não (instagram.com.golpe.io).
+export const DOMINIOS_POR_TIPO: Record<number, readonly string[]> = {
+  [PROFILE_LINK_TYPE.OTHER]: SITES_DE_PORTFOLIO,
+  [PROFILE_LINK_TYPE.INSTAGRAM]: ['instagram.com'],
+  [PROFILE_LINK_TYPE.TIKTOK]: ['tiktok.com'],
+  [PROFILE_LINK_TYPE.YOUTUBE]: ['youtube.com', 'youtu.be'],
+  [PROFILE_LINK_TYPE.X]: ['x.com', 'twitter.com'],
+  [PROFILE_LINK_TYPE.FACEBOOK]: ['facebook.com'],
+  [PROFILE_LINK_TYPE.LINKEDIN]: ['linkedin.com'],
+  [PROFILE_LINK_TYPE.WHATSAPP]: ['wa.me', 'whatsapp.com'],
+  [PROFILE_LINK_TYPE.TELEGRAM]: ['t.me', 'telegram.me'],
+  [PROFILE_LINK_TYPE.DISCORD]: ['discord.gg', 'discord.com'],
+  [PROFILE_LINK_TYPE.TWITCH]: ['twitch.tv'],
+  [PROFILE_LINK_TYPE.GITHUB]: ['github.com'],
+};
+
+// Todos os domínios aceitos: vale para o link externo do conteúdo.
+export const DOMINIOS_PERMITIDOS: readonly string[] = [...new Set(Object.values(DOMINIOS_POR_TIPO).flat())];
+
+// Redirecionadores dentro de sites permitidos (l.facebook.com, youtube.com/redirect...) levariam para qualquer lugar.
+const CAMINHOS_DE_REDIRECIONAMENTO = /^\/(redirect|redir|l\.php|out|away|link)(\/|$)/i;
+
+function nomeDoSite(dominio: string) {
+  const nome = dominio.split('.')[0];
+  return nome.charAt(0).toUpperCase() + nome.slice(1);
+}
+
+// Confere se a URL é https/http de um dos domínios aceitos, sem usuário/senha embutidos e sem redirecionador.
+export function urlDeDominioPermitido(value: string, dominios: readonly string[]): string | null {
+  const normalizedUrl = normalizeExternalUrl(value);
+  if (!normalizedUrl) return null;
 
   try {
-    const parsedUrl = new URL(normalizedUrl);
+    const url = new URL(normalizedUrl);
+    if (!/^https?:$/i.test(url.protocol) || url.username || url.password || url.port) return null;
 
-    if (!/^https?:$/i.test(parsedUrl.protocol)) {
-      return {
-        ok: false as const,
-        error: 'Informe um link valido.',
-      };
-    }
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    const permitido = dominios.some((dominio) => host === dominio || host.endsWith(`.${dominio}`));
+    if (!permitido) return null;
+    if (/^l[m]?\./.test(host) || CAMINHOS_DE_REDIRECIONAMENTO.test(url.pathname)) return null;
 
-    return {
-      ok: true as const,
-      value: normalizedUrl,
-    };
+    url.protocol = 'https:';
+    return url.toString();
   } catch {
+    return null;
+  }
+}
+
+function mensagemDeDominio(linkType: number) {
+  if (linkType === PROFILE_LINK_TYPE.OTHER) {
+    const sites = SITES_DE_PORTFOLIO.map(nomeDoSite);
+    return `Em "Outros" só aceitamos ${sites.slice(0, -1).join(', ')} e ${sites[sites.length - 1]}.`;
+  }
+  const rede = PROFILE_LINK_OPTIONS[linkType] ?? 'essa rede';
+  const dominios = DOMINIOS_POR_TIPO[linkType] ?? [];
+  return `Para ${rede}, use um link do ${dominios.join(' ou ')}.`;
+}
+
+function normalizeHttpLink(value: string, linkType: number) {
+  if (!normalizeExternalUrl(value)) {
     return {
       ok: false as const,
       error: 'Informe um link valido.',
     };
   }
+
+  const permitido = urlDeDominioPermitido(value, DOMINIOS_POR_TIPO[linkType] ?? []);
+  if (!permitido) {
+    return {
+      ok: false as const,
+      error: mensagemDeDominio(linkType),
+    };
+  }
+
+  return {
+    ok: true as const,
+    value: permitido,
+  };
+}
+
+// Link salvo antes da regra de domínios: só aparece no perfil público se ainda passar nela.
+export function linkDePerfilPermitido(link: unknown, linkType: unknown) {
+  if (typeof link !== 'string' || typeof linkType !== 'number') return false;
+  if (linkType === PROFILE_LINK_TYPE.EMAIL) return normalizeEmailLink(link).ok;
+  return urlDeDominioPermitido(link, DOMINIOS_POR_TIPO[linkType] ?? []) !== null;
 }
 
 export function normalizeProfileLink(value: string, linkType: number) {
@@ -120,5 +186,5 @@ export function normalizeProfileLink(value: string, linkType: number) {
     return normalizeEmailLink(value);
   }
 
-  return normalizeHttpLink(value);
+  return normalizeHttpLink(value, linkType);
 }

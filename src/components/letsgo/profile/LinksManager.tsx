@@ -102,7 +102,8 @@ export default function LinksManager() {
         return
       }
 
-      toast.error('Erro ao adicionar link. Tente novamente.')
+      const resposta = await response.json().catch(() => null)
+      toast.error(typeof resposta?.error === 'string' ? resposta.error : 'Erro ao adicionar link. Tente novamente.')
     } catch (error) {
       console.error('Erro ao adicionar link:', error)
       toast.error('Erro ao adicionar link. Tente novamente.')

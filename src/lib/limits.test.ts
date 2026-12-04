@@ -34,9 +34,33 @@ describe('limites de texto', () => {
   })
 
   it('link do perfil limita titulo e URL', () => {
-    const base = { nr_redesocial: 0, titulo: 'Site', link: 'https://exemplo.com' }
+    const base = { nr_redesocial: 0, titulo: 'Site', link: 'https://www.behance.net/maria' }
 
+    expect(linkSchema.safeParse(base).success).toBe(true)
     expect(linkSchema.safeParse({ ...base, titulo: 'x'.repeat(LIMITES.linkTitulo + 1) }).success).toBe(false)
-    expect(linkSchema.safeParse({ ...base, link: `https://exemplo.com/${'x'.repeat(LIMITES.url)}` }).success).toBe(false)
+    expect(linkSchema.safeParse({ ...base, link: `https://www.behance.net/${'x'.repeat(LIMITES.url)}` }).success).toBe(false)
+  })
+})
+
+describe('textos sem link', () => {
+  it('categoria recusa link no nome e na descricao', () => {
+    expect(validarTextosCategoria({ nome: 'Casamentos' }).ok).toBe(true)
+    expect(validarTextosCategoria({ nome: 'veja meusite.com' }).ok).toBe(false)
+    expect(validarTextosCategoria({ descricao: 'Mais em https://golpe.io' }).ok).toBe(false)
+  })
+
+  it('cadastro recusa nome com link', () => {
+    const base = { name: 'Maria', email: 'maria@exemplo.com', password: 'senha-segura' }
+
+    expect(SignupFormSchema.safeParse({ ...base, name: 'Maria www.golpe.io' }).success).toBe(false)
+    expect(SignupFormSchema.safeParse({ ...base, name: 'Maria Souza Jr.' }).success).toBe(true)
+  })
+
+  it('link do perfil recusa link no titulo e dominio errado para o tipo', () => {
+    const resultado = linkSchema.safeParse({ nr_redesocial: 1, titulo: 'siga golpe.io', link: 'https://instagram.com/maria' })
+    expect(resultado.success).toBe(false)
+    expect(resultado.error?.issues.map((issue) => issue.message)).toContain('O título não pode ter links. Coloque o endereço no campo do link.')
+    expect(linkSchema.safeParse({ nr_redesocial: 1, titulo: 'Insta', link: 'https://golpe.io/instagram' }).success).toBe(false)
+    expect(linkSchema.safeParse({ nr_redesocial: 12, titulo: 'E-mail', link: 'maria@exemplo.com' }).success).toBe(true)
   })
 })

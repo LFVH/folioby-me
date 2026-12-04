@@ -49,7 +49,8 @@ export async function POST(request: NextRequest) {
 
   const parsed = linkSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(parsed.error, { status: 400 })
+    const mensagem = parsed.error.issues[0]?.message ?? 'Link inválido.'
+    return NextResponse.json({ success: false, error: mensagem }, { status: 400 })
   }
 
   const { nr_redesocial, link, titulo } = parsed.data

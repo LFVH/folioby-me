@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from "../../../../prisma";
 import { findBySlug } from '@/utils/verifyUserAuth';
+import { DOMINIOS_PERMITIDOS, urlDeDominioPermitido } from '@/lib/profile-links';
 
 export async function GET(request: NextRequest) {
   try {
@@ -69,9 +70,17 @@ export async function GET(request: NextRequest) {
         }
       })
     ])
+    // Link externo salvo antes da lista de domínios: só abre se ainda for de um site aceito.
+    const categoriasSeguras = categorias.map((categoria) => ({
+      ...categoria,
+      conteudos: categoria.conteudos.map((conteudo) => ({
+        ...conteudo,
+        linkext: conteudo.linkext ? urlDeDominioPermitido(conteudo.linkext, DOMINIOS_PERMITIDOS) : null,
+      })),
+    }))
     return NextResponse.json({
       success: true,
-      data: categorias,
+      data: categoriasSeguras,
       name: userDB.name
     })
   } catch (error) {
