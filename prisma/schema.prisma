@@ -54,9 +54,13 @@ model Conteudo {
   categorias     Categoria[]
   userId         String
   user           Usuario  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // APROVADO como padrão mantém no ar o que já existia antes da moderação.
+  moderacaoStatus ModeracaoStatus @default(APROVADO)
+  moderadoEm      DateTime?
   updatedAt      DateTime @updatedAt
   createdAt      DateTime @default(now())
   @@index([userId, createdAt])
+  @@index([userId, moderacaoStatus])
 }
 
 model Categoria {
@@ -132,4 +136,35 @@ model Feedback {
 
   @@unique([userId, seq])
   @@index([createdAt])
+}
+
+enum ModeracaoStatus {
+  PENDENTE   // ainda não checado (API fora do ar)
+  APROVADO
+  EM_REVISAO // zona cinzenta ou arquivo que não deu para checar: espera decisão humana
+  REPROVADO
+}
+
+// Registro de cada checagem: serve para a fila de revisão, para as métricas e para responder a um recurso.
+// Guarda só URLs e notas, nunca a imagem.
+model Moderacao {
+  id           Int              @id @default(autoincrement())
+  alvoTipo     String           // conteudo, foto_perfil, bio, categoria, link, nome, slug
+  alvoId       String?
+  userId       String
+  urls         String[]
+  provedor     String
+  modelo       String
+  notas        Json             // maior nota por categoria devolvida pela API
+  decisaoAuto  ModeracaoStatus
+  decisaoFinal ModeracaoStatus?
+  revisadoPor  String?
+  revisadoEm   DateTime?
+  motivo       String?
+  modo         String           // sombra ou ativo
+  latenciaMs   Int?
+  erro         String?
+  createdAt    DateTime         @default(now())
+  @@index([decisaoFinal, createdAt])
+  @@index([userId, createdAt])
 }
