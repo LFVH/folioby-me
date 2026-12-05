@@ -1,3 +1,4 @@
+import { docTemLink } from '@/lib/sem-links';
 import prisma from "@/prisma";
 import { verifyUser } from "@/utils/verifyUserAuth";
 import { NextRequest, NextResponse } from "next/server";
@@ -73,6 +74,10 @@ export async function PUT(
     }
     if (JSON.stringify(desc).length > MAX_DESC_CHARS) {
       return NextResponse.json({ error: "Descrição grande demais" }, { status: 413 });
+    }
+    // Depois do limite de tamanho: só procura link em texto de tamanho conhecido.
+    if (desc !== null && docTemLink(desc)) {
+      return NextResponse.json({ error: "A apresentação não pode ter links. Use a parte de links do perfil." }, { status: 400 });
     }
 
     // O slug da URL só identifica o perfil; quem pode alterar é sempre o usuário da sessão.

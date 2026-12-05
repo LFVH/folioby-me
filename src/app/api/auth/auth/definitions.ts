@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { normalizeProfileLink, PROFILE_LINK_OPTIONS } from '@/lib/profile-links';
 import { LIMITES } from '@/lib/limits';
+import { contemLink } from '@/lib/sem-links';
 
 export const SignupFormSchema = z.object({
   name: z
     .string()
     .min(2, { message: 'Name must be at least 2 characters long.' })
     .max(LIMITES.usuarioNome, { message: 'Name is too long.' })
-    .trim(),
+    .trim()
+    .refine((name) => !contemLink(name), { message: 'Name cannot contain links.' }),
   email: z.string().email({ message: 'Please enter a valid email.' }).trim().transform(email => email.toLowerCase()),
   password: z
     .string()
@@ -46,6 +48,14 @@ export const linkSchema = z.object({
   link: z.string().min(1).max(LIMITES.url),
   titulo: z.string().min(1).max(LIMITES.linkTitulo)
 }).superRefine((data, ctx) => {
+  if (contemLink(data.titulo)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['titulo'],
+      message: 'O título não pode ter links. Coloque o endereço no campo do link.',
+    })
+  }
+
   const normalizedLink = normalizeProfileLink(data.link, data.nr_redesocial)
 
   if (!normalizedLink.ok) {
