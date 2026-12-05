@@ -101,6 +101,13 @@ MERCADO_PAGO_WEBHOOK_SECRET=
 # Optional services
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
+
+# Content moderation (OpenAI omni-moderation-latest)
+OPENAI_API_KEY=
+MODERACAO_MODO=desligado        # desligado | sombra (check and log only) | ativo
+MODERACAO_LIMIAR_REVISAO=0.3    # score from which content goes to manual review
+MODERACAO_LIMIAR_BLOQUEIO=0.8   # score from which content is refused
+CRON_SECRET=
 ```
 
 Generate the Prisma client and start the application:

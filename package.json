@@ -61,6 +61,7 @@
     "react-icons": "^5.5.0",
     "react-toastify": "^11.0.5",
     "rsuite": "^5.79.0",
+    "sharp": "^0.35.4",
     "stripe": "^18.1.0",
     "tailwind-animate": "^0.2.10",
     "tailwind-merge": "^2.5.4",
