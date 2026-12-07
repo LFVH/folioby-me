@@ -1,13 +1,24 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { del, head } from '@vercel/blob';
 import prisma from '@/prisma';
 import { isHis, verifyUser } from '@/utils/verifyUserAuth';
 import { MAX_USER_STORAGE_BYTES } from '@/lib/storage-quota';
+import { moderarConteudo, moderarTexto, registrarModeracao, type ResultadoModeracao, type StatusModeracao } from '@/lib/moderacao';
 import { DELETE, PUT } from './route';
 
 vi.mock('@/utils/verifyUserAuth', () => ({ verifyUser: vi.fn(), isHis: vi.fn() }));
 vi.mock('@vercel/blob', () => ({ head: vi.fn(), del: vi.fn(), put: vi.fn(), list: vi.fn() }));
+vi.mock('@/lib/moderacao', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/moderacao')>()),
+  moderarConteudo: vi.fn(),
+  moderarTexto: vi.fn(),
+  registrarModeracao: vi.fn(),
+}));
+
+function resultado(status: StatusModeracao): ResultadoModeracao {
+  return { status, notas: {}, categoria: null, nota: 0, latenciaMs: 1, erro: null, provedor: 'openai', modelo: 'omni-moderation-latest' };
+}
 
 const MB = 1024 * 1024;
 const antigo = 'https://abc123.public.blob.vercel-storage.com/nextsteps/antigo.gif';
@@ -145,5 +156,112 @@ describe('PUT /api/nextsteps/conteudo/[id]', () => {
 
     expect(response.status).toBe(200);
     expect(del).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/nextsteps/conteudo/[id] com moderacao', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(head).mockReset();
+    vi.mocked(del).mockReset();
+    vi.mocked(moderarConteudo).mockReset();
+    vi.mocked(moderarTexto).mockReset();
+    vi.mocked(registrarModeracao).mockReset();
+    vi.mocked(head).mockResolvedValue({ size: 5 * MB } as any);
+    vi.mocked(verifyUser).mockResolvedValue({ userId: 'user-maria', isPremium: true });
+    vi.mocked(isHis).mockResolvedValue(true);
+    vi.spyOn(prisma.conteudo, 'findUnique').mockResolvedValue({ ...existente, moderacaoStatus: 'APROVADO' } as any);
+    vi.spyOn(prisma.categoria, 'findMany').mockResolvedValue([{ id: 1 }] as any);
+    vi.spyOn(prisma.conteudo, 'update').mockImplementation(((args: any) =>
+      Promise.resolve({ id: 5, moderacaoStatus: args.data.moderacaoStatus ?? 'APROVADO' })) as any);
+    vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ storageUsedBytes: BigInt(5 * MB) } as any);
+    vi.spyOn(prisma.usuario, 'update').mockResolvedValue({} as any);
+    vi.spyOn(prisma, '$executeRaw').mockResolvedValue(1 as any);
+    vi.spyOn(prisma.conteudo, 'count').mockResolvedValue(0);
+    vi.stubEnv('MODERACAO_MODO', 'ativo');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function dadosGravados() {
+    return vi.mocked(prisma.conteudo.update).mock.calls[0][0].data as Record<string, unknown>;
+  }
+
+  it('arquivo novo reprovado: 422, apaga so o novo e o antigo continua', async () => {
+    vi.mocked(moderarConteudo).mockResolvedValue(resultado('REPROVADO'));
+
+    const response = await editar({ mediaUrls: [novo] });
+
+    expect(response.status).toBe(422);
+    expect(del).toHaveBeenCalledWith(novo);
+    expect(del).not.toHaveBeenCalledWith(antigo);
+    expect(prisma.conteudo.update).not.toHaveBeenCalled();
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ alvoId: 5, urls: [novo] }));
+  });
+
+  it('arquivo novo em revisao: troca o arquivo e sai da vitrine', async () => {
+    vi.mocked(moderarConteudo).mockResolvedValue(resultado('EM_REVISAO'));
+
+    const response = await editar({ mediaUrls: [novo] });
+    const corpo = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(moderarConteudo).toHaveBeenCalledWith({ texto: 'Reel', urls: [novo] });
+    expect(dadosGravados()).toMatchObject({ moderacaoStatus: 'EM_REVISAO', mediaUrls: [novo] });
+    expect(corpo.message).toMatch(/em análise/);
+  });
+
+  it('arquivo novo com API fora: fica pendente', async () => {
+    vi.mocked(moderarConteudo).mockResolvedValue(resultado('PENDENTE'));
+
+    const response = await editar({ mediaUrls: [novo] });
+
+    expect(response.status).toBe(200);
+    expect(dadosGravados()).toMatchObject({ moderacaoStatus: 'PENDENTE' });
+    expect(dadosGravados().moderadoEm).toBeUndefined();
+  });
+
+  it('sem arquivo novo: checa so o texto, sem baixar imagem', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('APROVADO'));
+
+    const response = await editar({ mediaUrls: [antigo] });
+
+    expect(response.status).toBe(200);
+    expect(moderarTexto).toHaveBeenCalledWith('Reel');
+    expect(moderarConteudo).not.toHaveBeenCalled();
+    expect(dadosGravados()).toMatchObject({ moderacaoStatus: 'APROVADO' });
+  });
+
+  it('sem arquivo novo: texto aprovado nao devolve a vitrine a um conteudo em revisao', async () => {
+    vi.mocked(prisma.conteudo.findUnique).mockResolvedValue({ ...existente, moderacaoStatus: 'EM_REVISAO' } as any);
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('APROVADO'));
+
+    const response = await editar({ mediaUrls: [] });
+
+    expect(response.status).toBe(200);
+    expect(dadosGravados()).toMatchObject({ moderacaoStatus: 'EM_REVISAO' });
+  });
+
+  it('sem arquivo novo: texto reprovado recusa e nao apaga nada', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('REPROVADO'));
+
+    const response = await editar({ mediaUrls: [], name: 'texto proibido' });
+
+    expect(response.status).toBe(422);
+    expect(del).not.toHaveBeenCalled();
+    expect(prisma.conteudo.update).not.toHaveBeenCalled();
+  });
+
+  it('modo sombra: nao recusa e nao mexe no status', async () => {
+    vi.stubEnv('MODERACAO_MODO', 'sombra');
+    vi.mocked(moderarConteudo).mockResolvedValue(resultado('REPROVADO'));
+
+    const response = await editar({ mediaUrls: [novo] });
+
+    expect(response.status).toBe(200);
+    expect(dadosGravados().moderacaoStatus).toBeUndefined();
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ modo: 'sombra' }));
   });
 });

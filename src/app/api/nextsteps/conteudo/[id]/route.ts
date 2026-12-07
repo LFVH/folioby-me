@@ -5,6 +5,7 @@ import { BlobService } from "@/lib/blob-service";
 import { applyUserStorageDelta, checkUserStorageQuotaByDelta, removeUserStorageBytes } from '@/lib/storage-quota';
 import { validarConteudo } from '@/lib/conteudo-input';
 import { descartarMidias, isMidiaDoUsuario, medirMidias, midiasQuePodemSerApagadas } from '@/lib/media';
+import { MENSAGEM_RECUSA, checarConteudo, mensagemDeSalvo, registrarChecagem } from '@/lib/moderacao/conteudo';
 
 const serializeJsonSafe = <T>(value: T): T => {
   if (typeof value === 'bigint') {
@@ -294,6 +295,23 @@ export async function PUT(
       }
     }
 
+    // Moderação antes de apagar o arquivo antigo: se recusar, o conteúdo fica como estava.
+    // Imagem só quando há mídia nova; o texto é checado sempre.
+    const checagem = await checarConteudo({
+      name: normalizedName,
+      fonte: normalizedFonte,
+      urlsNovas: normalizedMediaUrls,
+      statusAtual: conteudoExistente.moderacaoStatus,
+    });
+    if (checagem.recusar) {
+      await descartarMidias(normalizedMediaUrls, userId);
+      await registrarChecagem(checagem, { userId, alvoId: id, urls: normalizedMediaUrls });
+      return NextResponse.json(
+        { success: false, error: MENSAGEM_RECUSA, moderacaoStatus: "REPROVADO" },
+        { status: 422 }
+      );
+    }
+
     const updateData: any = {
       name: normalizedName,
       fonte: normalizedFonte,
@@ -306,6 +324,11 @@ export async function PUT(
         })),
       },
     };
+
+    if (checagem.status) {
+      updateData.moderacaoStatus = checagem.status;
+      if (checagem.moderadoEm) updateData.moderadoEm = checagem.moderadoEm;
+    }
 
     if (normalizedMediaUrls.length > 0) {
       for (const url of await midiasQuePodemSerApagadas(conteudoExistente.mediaUrls ?? [], userId)) {
@@ -364,6 +387,7 @@ export async function PUT(
         mediaType: true,
         mediaUrls: true,
         isTrend: true,
+        moderacaoStatus: true,
         createdAt: true,
         updatedAt: true,
         categorias: {
@@ -376,10 +400,12 @@ export async function PUT(
       },
     });
 
+    await registrarChecagem(checagem, { userId, alvoId: id, urls: normalizedMediaUrls });
+
     return NextResponse.json({
       success: true,
       data: conteudo,
-      message: "Conteudo atualizado com sucesso",
+      message: mensagemDeSalvo(conteudo.moderacaoStatus, "Conteudo atualizado com sucesso"),
     });
   } catch (error) {
     console.error("Erro ao atualizar conteudo:", error);

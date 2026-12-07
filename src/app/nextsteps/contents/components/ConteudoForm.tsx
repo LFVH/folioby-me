@@ -234,6 +234,12 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
         return
       }
 
+      // Salvo, mas fora da vitrine: avisa antes de voltar para a lista (lá o item aparece com o selo).
+      const statusSalvo = result.data?.moderacaoStatus
+      if ((statusSalvo === 'EM_REVISAO' || statusSalvo === 'PENDENTE') && result.message) {
+        alert(result.message)
+      }
+
       router.push('/nextsteps/contents')
       router.refresh()
     } catch (error) {
@@ -265,6 +271,12 @@ export default function ConteudoForm({ conteudo, categorias }: ConteudoFormProps
         {errorMessage && (
           <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-100">
             {errorMessage}
+          </div>
+        )}
+
+        {(conteudo?.moderacaoStatus === 'EM_REVISAO' || conteudo?.moderacaoStatus === 'PENDENTE') && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+            Este conteúdo está em análise e só aparece na sua página depois da revisão.
           </div>
         )}
 

@@ -7,6 +7,7 @@ import Link from 'next/link'
 import SearchBarNxt from '@/components/logged/SearchBarNxt'
 import { ToggleStatus } from '@/components/logged/ToggleStatus'
 import { scrollToTop } from '@/lib/utils'
+import { contact_mail } from '@/types'
 
 interface Conteudo {
   isTrend: boolean
@@ -17,7 +18,33 @@ interface Conteudo {
   link?: string
   linkext?: string
   categorias: Array<{ id: number; nome: string; name: string }>
+  moderacaoStatus?: 'PENDENTE' | 'APROVADO' | 'EM_REVISAO' | 'REPROVADO'
   createdAt: string
+}
+
+// Selo de moderação: o conteúdo fora da vitrine continua no painel, com o motivo.
+function SeloModeracao({ status }: { status: Conteudo['moderacaoStatus'] }) {
+  if (status === 'EM_REVISAO' || status === 'PENDENTE') {
+    return (
+      <span
+        className="mt-1 inline-block rounded bg-amber-900/40 px-2 py-0.5 text-xs font-medium text-amber-300"
+        title="Só aparece na sua página depois da revisão."
+      >
+        Em análise
+      </span>
+    )
+  }
+  if (status === 'REPROVADO') {
+    return (
+      <span
+        className="mt-1 inline-block rounded bg-red-900/40 px-2 py-0.5 text-xs font-medium text-red-300"
+        title={`Não aparece na sua página. Se achar que é um engano, escreva para ${contact_mail}.`}
+      >
+        Recusado
+      </span>
+    )
+  }
+  return null
 }
 
 interface PaginationInfo {
@@ -186,6 +213,7 @@ export default function ConteudosPage() {
                     <h3 className="text-white font-semibold text-lg truncate">
                       {getOriginalFileName(conteudo.name || 'Sem nome')}
                     </h3>
+                    <SeloModeracao status={conteudo.moderacaoStatus} />
                   </div>
 
                   <div className="flex flex-col items-end gap-1 ml-3 flex-shrink-0">
