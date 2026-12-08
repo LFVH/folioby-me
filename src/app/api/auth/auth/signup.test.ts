@@ -1,7 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import prisma from '@/prisma';
 import { avisarCadastroNoTelegram } from '@/lib/telegram';
+import { moderarTexto, registrarModeracao, type ResultadoModeracao, type StatusModeracao } from '@/lib/moderacao';
 import { signup } from './signup';
+
+vi.mock('@/lib/moderacao', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/moderacao')>()),
+  moderarTexto: vi.fn(),
+  registrarModeracao: vi.fn(),
+}));
+
+function resultado(status: StatusModeracao): ResultadoModeracao {
+  return { status, notas: {}, categoria: null, nota: 0, latenciaMs: 1, erro: null, provedor: 'openai', modelo: 'omni-moderation-latest' };
+}
 
 // after() só existe dentro de uma requisição; aqui o callback roda na hora e o teste espera por ele.
 const pendentes = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -122,5 +133,48 @@ describe('signup', () => {
 
     expect(count).not.toHaveBeenCalled();
     expect(avisarCadastroNoTelegram).not.toHaveBeenCalled();
+  });
+});
+
+describe('signup com moderacao do nome', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(moderarTexto).mockReset();
+    vi.mocked(registrarModeracao).mockReset();
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', '');
+    vi.stubEnv('MODERACAO_MODO', 'ativo');
+    vi.spyOn(prisma.usuario, 'findFirst').mockResolvedValue(null);
+    vi.spyOn(prisma.usuario, 'create').mockResolvedValue(criado as any);
+    vi.spyOn(prisma.categoria, 'create').mockResolvedValue({ id: 1 } as any);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('nome proibido: erro no campo nome, conta nao criada, registro sem usuario', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('REPROVADO'));
+
+    const result = await cadastrar({ ...valido, name: 'Manda Nudes' });
+
+    expect(result?.errors?.name?.[0]).toMatch(/nome.*termos de uso/);
+    expect(prisma.usuario.create).not.toHaveBeenCalled();
+    expect(moderarTexto).toHaveBeenCalledWith('Manda Nudes');
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ alvoTipo: 'nome', userId: 'sem-conta', alvoId: null }));
+  });
+
+  it('nome aprovado: cria a conta e registra com o id dela', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('APROVADO'));
+
+    expect(await cadastrar()).toEqual(sucesso);
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ alvoTipo: 'nome', userId: 'u1', alvoId: 'u1' }));
+  });
+
+  it('e-mail ja cadastrado nao gasta chamada', async () => {
+    vi.spyOn(prisma.usuario, 'findFirst').mockResolvedValue({ id: 'u0' } as any);
+
+    await cadastrar();
+
+    expect(moderarTexto).not.toHaveBeenCalled();
   });
 });

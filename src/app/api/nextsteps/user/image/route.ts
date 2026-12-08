@@ -7,6 +7,7 @@ import prisma from '@/prisma';
 import { tipoRealDaImagem } from '@/lib/image-signature';
 import { head } from '@vercel/blob';
 import { isFotoDePerfilDoUsuario } from '@/lib/media';
+import { RECUSA_FOTO, checarFotoPerfil, registrarChecagemPerfil } from '@/lib/moderacao/perfil';
 
 // Apaga do Blob a foto que está gravada no banco e devolve à cota o tamanho lido no próprio Blob.
 // Nada aqui vem do navegador: nem a URL, nem o tamanho.
@@ -88,11 +89,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Moderação com os bytes que o servidor já tem: a foto recusada nunca chega ao Blob.
+    const checagem = await checarFotoPerfil(new Uint8Array(await file.arrayBuffer()));
+    if (checagem.recusar) {
+      await registrarChecagemPerfil(checagem, { alvoTipo: 'foto_perfil', userId, alvoId: userId });
+      return NextResponse.json(
+        { error: RECUSA_FOTO },
+        { status: 422 }
+      );
+    }
+
     const path = BlobService.buildShortUniquePath(`nextsteps/users/${userId}/profile`, file.name);
 
     // Upload para o blob
     const uploaded = await BlobService.uploadFromClient(file, path);
     await applyUserStorageDelta(userId, uploaded.size);
+    await registrarChecagemPerfil(checagem, { alvoTipo: 'foto_perfil', userId, alvoId: userId, urls: [uploaded.url] });
 
     return NextResponse.json({
       url: uploaded.url,

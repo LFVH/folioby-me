@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from "../../../../prisma"
 import { verifyUser } from "@/utils/verifyUserAuth"
 import { validarTextosCategoria } from '@/lib/limits'
+import { juntarTextos } from '@/lib/moderacao'
+import { RECUSA_TEXTO, checarTextoPerfil, registrarChecagemPerfil } from '@/lib/moderacao/perfil'
 
 const normalizeOptionalText = (value: unknown) => {
   if (typeof value !== 'string') return null
@@ -126,6 +128,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const checagem = await checarTextoPerfil(juntarTextos([nome, name, descricao]))
+    if (checagem.recusar) {
+      await registrarChecagemPerfil(checagem, { alvoTipo: 'categoria', userId })
+      return NextResponse.json(
+        { success: false, error: RECUSA_TEXTO },
+        { status: 422 }
+      )
+    }
+
     const categoria = await prisma.categoria.create({
       data: {
         nome,
@@ -147,6 +158,7 @@ export async function POST(request: NextRequest) {
         updatedAt: true,
       },
     })
+    await registrarChecagemPerfil(checagem, { alvoTipo: 'categoria', userId, alvoId: categoria.id })
 
     return NextResponse.json({
       success: true,

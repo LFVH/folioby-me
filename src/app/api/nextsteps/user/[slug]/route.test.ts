@@ -1,10 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import prisma from '@/prisma';
 import { verifyUser } from '@/utils/verifyUserAuth';
+import { moderarTexto, registrarModeracao, type ResultadoModeracao, type StatusModeracao } from '@/lib/moderacao';
 import { GET, PUT } from './route';
 
 vi.mock('@/utils/verifyUserAuth', () => ({ verifyUser: vi.fn() }));
+vi.mock('@/lib/moderacao', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/moderacao')>()),
+  moderarTexto: vi.fn(),
+  registrarModeracao: vi.fn(),
+}));
+
+function resultado(status: StatusModeracao): ResultadoModeracao {
+  return { status, notas: {}, categoria: null, nota: 0, latenciaMs: 1, erro: null, provedor: 'openai', modelo: 'omni-moderation-latest' };
+}
 
 const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Oi' }] }] };
 
@@ -91,5 +101,57 @@ describe('/api/nextsteps/user/[slug]', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ name: 'Maria', image: null, desc: doc });
+  });
+});
+
+describe('PUT /api/nextsteps/user/[slug] com moderacao da bio', () => {
+  const bio = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(moderarTexto).mockReset();
+    vi.mocked(registrarModeracao).mockReset();
+    vi.mocked(verifyUser).mockResolvedValue({ userId: 'user-maria', isPremium: true });
+    vi.spyOn(prisma.usuario, 'findUnique').mockResolvedValue({ slug: 'maria' } as any);
+    vi.spyOn(prisma.usuario, 'update').mockResolvedValue({ name: 'Maria', image: null, desc: doc } as any);
+    vi.stubEnv('MODERACAO_MODO', 'ativo');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('bio com texto proibido: 422 e nada gravado', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('REPROVADO'));
+
+    const response = await call(PUT, 'maria', { desc: bio('Vou te encher de porrada') });
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toMatch(/termos de uso/);
+    expect(prisma.usuario.update).not.toHaveBeenCalled();
+    expect(moderarTexto).toHaveBeenCalledWith('Vou te encher de porrada');
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ alvoTipo: 'bio', userId: 'user-maria' }));
+  });
+
+  it('bio em revisao: grava e registra para a fila', async () => {
+    vi.mocked(moderarTexto).mockResolvedValue(resultado('EM_REVISAO'));
+
+    const response = await call(PUT, 'maria', { desc: bio('Ensaios sensuais') });
+
+    expect(response.status).toBe(200);
+    expect(prisma.usuario.update).toHaveBeenCalled();
+    expect(registrarModeracao).toHaveBeenCalledWith(expect.objectContaining({ alvoTipo: 'bio', resultado: expect.objectContaining({ status: 'EM_REVISAO' }) }));
+  });
+
+  it('apagar a bio (desc null) nao chama a API', async () => {
+    const response = await call(PUT, 'maria', { desc: null });
+
+    expect(response.status).toBe(200);
+    expect(moderarTexto).not.toHaveBeenCalled();
+  });
+
+  it('outro slug recusa antes de gastar chamada', async () => {
+    expect((await call(PUT, 'joao', { desc: bio('Oi') })).status).toBe(403);
+    expect(moderarTexto).not.toHaveBeenCalled();
   });
 });
