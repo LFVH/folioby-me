@@ -3,6 +3,8 @@ import prisma from "@/prisma";
 import { verifyUser } from "@/utils/verifyUserAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { serializeJsonSafe } from '@/lib/json-safe';
+import { textoDoTiptap } from '@/lib/moderacao';
+import { RECUSA_TEXTO, checarTextoPerfil, registrarChecagemPerfil } from '@/lib/moderacao/perfil';
 
 // Descrição do perfil: JSON do TipTap. 100 mil caracteres cobrem textos longos com folga.
 const MAX_DESC_CHARS = 100_000;
@@ -87,6 +89,12 @@ export async function PUT(
     });
     if (!owner || owner.slug !== slug) {
       return perfilDeOutroUsuario();
+    }
+
+    const checagem = await checarTextoPerfil(desc === null ? '' : textoDoTiptap(desc));
+    await registrarChecagemPerfil(checagem, { alvoTipo: 'bio', userId: authResult.userId, alvoId: authResult.userId });
+    if (checagem.recusar) {
+      return NextResponse.json({ error: RECUSA_TEXTO }, { status: 422 });
     }
 
     const updatedUser = await prisma.usuario.update({

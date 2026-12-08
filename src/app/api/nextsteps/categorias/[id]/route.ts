@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "../../../../../prisma";
 import { verifyUser } from "@/utils/verifyUserAuth";
 import { validarTextosCategoria } from "@/lib/limits";
+import { juntarTextos } from "@/lib/moderacao";
+import { RECUSA_TEXTO, checarTextoPerfil, registrarChecagemPerfil } from "@/lib/moderacao/perfil";
 
 const normalizeOptionalText = (value: unknown) => {
   if (typeof value !== "string") return null;
@@ -80,6 +82,22 @@ export async function PUT(
         },
         { status: 400 }
       );
+    }
+
+    // Só checa quando algum texto mudou: trocar nada não gasta chamada à API.
+    const mudouTexto =
+      nome !== categoriaExistente.nome ||
+      name !== categoriaExistente.name ||
+      descricao !== categoriaExistente.descricao;
+    if (mudouTexto) {
+      const checagem = await checarTextoPerfil(juntarTextos([nome, name, descricao]));
+      await registrarChecagemPerfil(checagem, { alvoTipo: "categoria", userId, alvoId: id });
+      if (checagem.recusar) {
+        return NextResponse.json(
+          { success: false, error: RECUSA_TEXTO },
+          { status: 422 }
+        );
+      }
     }
 
     await prisma.categoria.update({

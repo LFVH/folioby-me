@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import {verifyUser } from "@/utils/verifyUserAuth"
 import prisma from '@/prisma';
 import { linkSchema } from '@/app/api/auth/auth/definitions';
+import { juntarTextos } from '@/lib/moderacao';
+import { RECUSA_TEXTO, checarTextoPerfil, registrarChecagemPerfil } from '@/lib/moderacao/perfil';
 
 export async function GET(request: NextRequest) {
   try {
@@ -54,6 +56,12 @@ export async function POST(request: NextRequest) {
   }
 
   const { nr_redesocial, link, titulo } = parsed.data
+
+  const checagem = await checarTextoPerfil(juntarTextos([titulo, link]))
+  await registrarChecagemPerfil(checagem, { alvoTipo: 'link', userId, alvoId: userId })
+  if (checagem.recusar) {
+    return NextResponse.json({ success: false, error: RECUSA_TEXTO }, { status: 422 })
+  }
 
   const existing = await prisma.usuario.findUnique({
     where: { id: userId }

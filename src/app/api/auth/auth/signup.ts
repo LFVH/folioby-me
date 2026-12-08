@@ -10,6 +10,9 @@ import {
 import { generateAvailableUserSlug } from '@/lib/db/user-slug-service';
 import { UserSlugError } from '@/lib/user-slug';
 import { avisarCadastroNoTelegram } from '@/lib/telegram';
+import { RECUSA_NOME, checarTextoPerfil, registrarChecagemPerfil } from '@/lib/moderacao/perfil';
+
+const SEM_CONTA = 'sem-conta';
 
 import Prisma from '../../../../prisma';
 
@@ -61,6 +64,14 @@ export async function signup(
     };
   }
 
+  // O nome vira o slug da página pública, então os dois saem desta checagem.
+  const checagem = await checarTextoPerfil(name);
+  if (checagem.recusar) {
+    // Ainda não há conta: o registro fica sem usuário, só para as métricas e para um eventual recurso.
+    await registrarChecagemPerfil(checagem, { alvoTipo: 'nome', userId: SEM_CONTA });
+    return { errors: { name: [RECUSA_NOME] } };
+  }
+
   const hashedPassword = await bcrypt.hash(password, 10);
   const slug = await generateAvailableUserSlug(name);
 
@@ -90,6 +101,7 @@ export async function signup(
 
     // Roda depois da resposta (na Vercel via waitUntil): o cadastro não espera pelo Telegram nem pela contagem.
     after(() => avisarDonoDoCadastro(userDB));
+    after(() => registrarChecagemPerfil(checagem, { alvoTipo: 'nome', userId: userDB.id, alvoId: userDB.id }));
 
     return { data: {
         name: userDB.name,

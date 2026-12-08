@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { userService } from '@/app/services/userService'
 import { refreshSlugCache } from '@/lib/db/slug-service'
-import { UserSlugError } from '@/lib/user-slug'
+import { RECUSA_SLUG, checarTextoPerfil, registrarChecagemPerfil, textoDoSlug } from '@/lib/moderacao/perfil'
+import { UserSlugError, assertValidUserSlug } from '@/lib/user-slug'
 import { verifyUser } from '@/utils/verifyUserAuth'
 
 export async function PUT(request: NextRequest) {
@@ -18,8 +19,19 @@ export async function PUT(request: NextRequest) {
       )
     }
     const { slug } = await request.json()
+    if (typeof slug !== 'string') {
+      return NextResponse.json({ error: 'Slug inválido' }, { status: 400 })
+    }
 
-    const updatedUser = await userService.updateSlug(userId, slug)
+    // Formato primeiro (lança UserSlugError 400), depois a moderação do slug já normalizado.
+    const slugValido = assertValidUserSlug(slug)
+    const checagem = await checarTextoPerfil(textoDoSlug(slugValido))
+    await registrarChecagemPerfil(checagem, { alvoTipo: 'slug', userId, alvoId: userId })
+    if (checagem.recusar) {
+      return NextResponse.json({ error: RECUSA_SLUG }, { status: 422 })
+    }
+
+    const updatedUser = await userService.updateSlug(userId, slugValido)
     await refreshSlugCache()
 
     return NextResponse.json({
