@@ -16,7 +16,8 @@ export async function GET(
       where: { id: id
   }})
 
-    if (!conteudo) {
+    // Fora da vitrine (em análise, pendente, reprovado): só o dono vê.
+    if (!conteudo || (conteudo.moderacaoStatus !== 'APROVADO' && conteudo.userId !== userId)) {
       return NextResponse.json(
         { error: 'Conteúdo não encontrado' },
         { status: 404 }

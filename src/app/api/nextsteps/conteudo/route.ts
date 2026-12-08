@@ -4,6 +4,7 @@ import { verifyUser } from "@/utils/verifyUserAuth"
 import { applyUserStorageDelta, checkUserStorageQuotaByDelta, removeUserStorageBytes } from '@/lib/storage-quota'
 import { validarConteudo } from '@/lib/conteudo-input'
 import { descartarMidias, isMidiaDoUsuario, medirMidias } from '@/lib/media'
+import { MENSAGEM_RECUSA, checarConteudo, mensagemDeSalvo, registrarChecagem } from '@/lib/moderacao/conteudo'
 
 const serializeJsonSafe = <T>(value: T): T => {
   if (typeof value === 'bigint') {
@@ -78,6 +79,7 @@ export async function GET(request: NextRequest) {
           mediaUrls: true,
           mediaType: true,
           isTrend: true,
+          moderacaoStatus: true,
           createdAt: true,
           updatedAt: true,
           categorias: {
@@ -232,6 +234,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Moderação depois da cota (as mídias já foram confirmadas no Blob) e antes de gravar.
+    const checagem = await checarConteudo({
+      name: normalizedName,
+      fonte: normalizedFonte,
+      urlsNovas: normalizedMediaUrls,
+    })
+    if (checagem.recusar) {
+      await descartarMidias(normalizedMediaUrls, userId)
+      await registrarChecagem(checagem, { userId, alvoId: null, urls: normalizedMediaUrls })
+      return NextResponse.json(
+        { success: false, error: MENSAGEM_RECUSA, moderacaoStatus: 'REPROVADO' },
+        { status: 422 }
+      )
+    }
+
     let mediaType = 'single'
     let filename = ''
     let mimetype = ''
@@ -267,6 +284,9 @@ export async function POST(request: NextRequest) {
         mediaType,
         mediaUrls: normalizedMediaUrls,
         storageBytes: BigInt(requestedStorageBytes > 0 ? requestedStorageBytes : 0),
+        // Explícito: com a moderação desligada ou em modo sombra, o conteúdo entra aprovado como antes.
+        moderacaoStatus: checagem.status ?? 'APROVADO',
+        moderadoEm: checagem.moderadoEm,
         categorias: {
           connect: categoriasValidas.map(({ id }: { id: number }) => ({ id })),
         },
@@ -287,6 +307,7 @@ export async function POST(request: NextRequest) {
         mediaType: true,
         mediaUrls: true,
         isTrend: true,
+        moderacaoStatus: true,
         createdAt: true,
         updatedAt: true,
         categorias: {
@@ -303,10 +324,12 @@ export async function POST(request: NextRequest) {
       await applyUserStorageDelta(userId, requestedStorageBytes)
     }
 
+    await registrarChecagem(checagem, { userId, alvoId: conteudo.id, urls: normalizedMediaUrls })
+
     return NextResponse.json({
       success: true,
       data: conteudo,
-      message: 'Conteudo criado com sucesso',
+      message: mensagemDeSalvo(conteudo.moderacaoStatus, 'Conteudo criado com sucesso'),
     })
   } catch (error) {
     console.error('Erro ao criar conteudo:', error)

@@ -18,22 +18,19 @@ export async function GET(request: NextRequest) {
     )
     const userDB = await findBySlug(slug)
     if(userDB instanceof NextResponse) return userDB;
+    // A vitrine só mostra conteúdo aprovado pela moderação (em análise, pendente e reprovado ficam de fora).
+    // Categoria cujos conteúdos estão todos fora da vitrine também não aparece.
+    const conteudoVisivel = { userId: userDB.id, moderacaoStatus: 'APROVADO' as const }
     const [categorias, total] = await Promise.all([
     prisma.categoria.findMany({
       where: {
         conteudos: {
-          some: {
-            AND: [
-              { userId: userDB.id },
-            ]
-          }
+          some: conteudoVisivel
         }
       },
       include: {
         conteudos: {
-          where: {
-            userId: userDB.id,
-          },
+          where: conteudoVisivel,
           select: {
             id: true,
             name: true,
@@ -61,11 +58,7 @@ export async function GET(request: NextRequest) {
       prisma.categoria.count({
         where: {
           conteudos: {
-            some: {
-              AND: [
-                { userId: userDB.id },
-              ]
-            }
+            some: conteudoVisivel
           }
         }
       })

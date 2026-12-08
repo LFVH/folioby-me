@@ -27,9 +27,20 @@ export async function GET(
       );
     }
 
+    // Só o que o formulário de edição usa. storageBytes (BigInt) quebrava o JSON e travava a tela de edição;
+    // data (bytes antigos) não precisa ir para o navegador.
     const conteudo = await prisma.conteudo.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        fonte: true,
+        link: true,
+        linkext: true,
+        mediaType: true,
+        mediaUrls: true,
+        isTrend: true,
+        moderacaoStatus: true,
         categorias: {
           select: {
             id: true,
